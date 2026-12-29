@@ -320,6 +320,22 @@ func handleUEContextReleaseCompleteMain(ran *context.AmfRan,
 		amfUe.Lock.Unlock()
 	case context.UeContextReleaseHandover:
 		ran.Log.Infof("Release UE[%s] Context : Release for Handover", amfUe.Supi)
+		// #WNC N2HO-STATE/RELEASE-TARGET - `ranUe.TargetUe` is nil when `ranUe` is the
+		// target RanUe of a failed or cancelled handover.  Remove only `ranUe`, and
+		// keep the source RanUe attached to `amfUe`: `ranUe.DetachAmfUe()` comes first,
+		// because `ranUe.Remove()` would otherwise detach the source RanUe from
+		// `amfUe`.  Stock code read `ranUe.TargetUe.AmfUeNgapId` below, and the nil
+		// dereference ended the AMF.
+		if ranUe.TargetUe == nil {
+			ran.Log.Infof("#WNC N2HO-STATE/RELEASE-TARGET - remove target RanUe AMF_UE_NGAP_ID[%d]",
+				ranUe.AmfUeNgapId)
+			context.DetachSourceUeTargetUe(ranUe)
+			ranUe.DetachAmfUe()
+			if err := ranUe.Remove(); err != nil {
+				ran.Log.Errorln(err.Error())
+			}
+			return
+		}
 		// TODO: it's a workaround, need to fix it.
 		targetRanUe := context.GetSelf().RanUeFindByAmfUeNgapID(ranUe.TargetUe.AmfUeNgapId)
 
@@ -1751,6 +1767,10 @@ func handleHandoverCancelMain(ran *context.AmfRan,
 		// Described in (23.502 4.11.1.2.3) step 2
 		// Todo : send to T-AMF invoke Namf_UeContextReleaseRequest(targetUe)
 		ran.Log.Error("N2 Handover between AMF has not been implemented yet")
+		// #WNC N2HO-STATE/CANCEL-RESET - acknowledge the HandoverCancel of the source
+		// gNB also when `sourceUe.TargetUe` is nil, e.g. after an ErrorIndication
+		// removed the target.
+		ngap_message.SendHandoverCancelAcknowledge(sourceUe, nil)
 	} else {
 		ran.Log.Tracef("Target : RAN_UE_NGAP_ID[%d] AMF_UE_NGAP_ID[%d]", targetUe.RanUeNgapId, targetUe.AmfUeNgapId)
 		amfUe := sourceUe.AmfUe
@@ -1773,6 +1793,15 @@ func handleHandoverCancelMain(ran *context.AmfRan,
 		}
 		ngap_message.SendUEContextReleaseCommand(targetUe, context.UeContextReleaseHandover, causePresent, causeValue)
 		ngap_message.SendHandoverCancelAcknowledge(sourceUe, nil)
+		// #WNC N2HO-STATE/CANCEL-RESET - clear the link to the cancelled target RanUe.
+		context.DetachSourceUeTargetUe(sourceUe)
+	}
+	// #WNC N2HO-STATE/CANCEL-RESET - end the handover: set the procedure state back to
+	// `Nothing`, so N1N2MessageTransfer stops answering 409
+	// TEMPORARY_REJECT_HANDOVER_ONGOING.
+	if amfUe := sourceUe.AmfUe; amfUe != nil {
+		amfUe.SetOnGoing(sourceUe.Ran.AnType, &context.OnGoing{Procedure: context.OnGoingProcedureNothing})
+		sourceUe.Log.Infof("#WNC N2HO-STATE/CANCEL-RESET - handover cancelled, OnGoing reset to Nothing")
 	}
 }
 
@@ -2233,6 +2262,11 @@ func removeRanUeByInvalidId(ran *context.AmfRan, ranUe *context.RanUe, reason st
 		amfUe.DetachRanUe(ran.AnType)
 	}
 	ranUe.DetachAmfUe()
+	// #WNC N2HO-STATE/DETACH-ON-REMOVE - clear the handover link between `ranUe` and
+	// the source or target RanUe before `ranUe.Remove()` frees the AMF UE NGAP ID.
+	// Without the call, a source RanUe keeps `TargetUe` set to the removed RanUe, and
+	// the next HandoverRequired of the same UE ends at "Handover Required Duplicated".
+	context.DetachSourceUeTargetUe(ranUe)
 	if err := ranUe.Remove(); err != nil {
 		ran.Log.Errorf("Remove ranUe error: %s", err)
 	}

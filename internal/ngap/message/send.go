@@ -504,8 +504,26 @@ func SendHandoverRequest(sourceUe *context.RanUe, targetRan *context.AmfRan, cau
 	}
 
 	if sourceUe.TargetUe != nil {
-		sourceUe.Log.Error("Handover Required Duplicated")
-		return
+		// #WNC N2HO-STATE/STALE-TARGET - a `TargetUe` that the RanUe pool no longer
+		// holds was removed without a detach, e.g. by an ErrorIndication.  Compare the
+		// pointer, because `Remove()` frees the AMF UE NGAP ID and another UE may hold
+		// the same ID now.
+		oldTargetUe := sourceUe.TargetUe
+		if context.GetSelf().RanUeFindByAmfUeNgapID(oldTargetUe.AmfUeNgapId) != oldTargetUe {
+			sourceUe.Log.Warnf("#WNC N2HO-STATE/STALE-TARGET - target RanUe AMF_UE_NGAP_ID[%d] "+
+				"no longer exists, clear the link and send the Handover Request", oldTargetUe.AmfUeNgapId)
+			context.DetachSourceUeTargetUe(sourceUe)
+		} else {
+			sourceUe.Log.Error("Handover Required Duplicated")
+			// #WNC N2HO-STATE/DUPLICATE-REPLY - answer the source gNB with a Handover
+			// Preparation Failure, which also sets the procedure state back to
+			// `Nothing`, instead of a return with no reply that left `N2Handover` set.
+			SendHandoverPreparationFailure(sourceUe, ngapType.Cause{
+				Present: ngapType.CausePresentMisc,
+				Misc:    &ngapType.CauseMisc{Value: ngapType.CauseMiscPresentUnspecified},
+			}, nil)
+			return
+		}
 	}
 
 	if len(pduSessionResourceSetupListHOReq.List) > context.MaxNumOfPDUSessions {
