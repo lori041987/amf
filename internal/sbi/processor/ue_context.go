@@ -616,6 +616,17 @@ func (p *Processor) RegistrationStatusUpdateProcedure(ueContextID string,
 			} else if err != nil {
 				logger.GmmLog.Errorf("AM Policy Control Delete Error[%v]", err.Error())
 			}
+
+			// #WNC UE-POLICY-ASSOC/TERMINATE - the new AMF selected another PCF, so end
+			// the UE policy association in the old PCF too.  Stock code ended only the
+			// AM policy association.
+			problem, err = p.Consumer().UEPolicyControlDelete(ue)
+			if problem != nil {
+				logger.GmmLog.Errorf("#WNC UE-POLICY-ASSOC/TERMINATE - UE Policy Control Delete Failed Problem[%+v]",
+					problem)
+			} else if err != nil {
+				logger.GmmLog.Errorf("#WNC UE-POLICY-ASSOC/TERMINATE - UE Policy Control Delete Error[%v]", err.Error())
+			}
 		}
 		// TODO: Currently only consider the 3GPP access type
 		if !ue.UeCmRegistered[models.AccessType__3_GPP_ACCESS] {

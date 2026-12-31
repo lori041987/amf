@@ -272,8 +272,25 @@ func (s *Server) DeregistrationNotificationProcedure(ue *amf_context.AmfUe, dere
 		problemDetailsAMPolicyControlDelete, errAMPolicyControlDelete := s.Consumer().AMPolicyControlDelete(ue)
 		if problemDetailsAMPolicyControlDelete != nil {
 			logger.GmmLog.Errorf("Delete AM policy Failed Problem[%+v]", problemDetailsAMPolicyControlDelete)
-		} else if err != nil {
+			// #WNC UE-POLICY-ASSOC/TERMINATE - test `errAMPolicyControlDelete`, the
+			// error of the AM policy delete.  Stock code tested `err` of the SDM
+			// unsubscribe above, so an AM policy delete error with no problem details
+			// was never logged.
+		} else if errAMPolicyControlDelete != nil {
 			logger.GmmLog.Errorf("Delete AM policy Error[%+v]", errAMPolicyControlDelete)
+		}
+	}
+
+	// #WNC UE-POLICY-ASSOC/TERMINATE - the old AMF also ends the UE policy association
+	// before `ue.Remove()`, as TS 23.502 clause 4.2.2.2.2 asks for both the AM and the
+	// UE policy association.  Stock code ended only the AM policy association.
+	if ue.UePolicyAssociationId != "" {
+		problemDetailsUePolicyDelete, errUePolicyDelete := s.Consumer().UEPolicyControlDelete(ue)
+		if problemDetailsUePolicyDelete != nil {
+			logger.GmmLog.Errorf("#WNC UE-POLICY-ASSOC/TERMINATE - Delete UE policy Failed Problem[%+v]",
+				problemDetailsUePolicyDelete)
+		} else if errUePolicyDelete != nil {
+			logger.GmmLog.Errorf("#WNC UE-POLICY-ASSOC/TERMINATE - Delete UE policy Error[%+v]", errUePolicyDelete)
 		}
 	}
 

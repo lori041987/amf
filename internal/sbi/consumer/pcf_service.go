@@ -248,6 +248,58 @@ func (s *npcfService) AMPolicyControlDelete(ue *amf_context.AmfUe) (problemDetai
 	return nil, err
 }
 
+// #WNC UE-POLICY-ASSOC/DELETE - UEPolicyControlDelete sends DELETE
+// `/npcf-ue-policy-control/v1/policies/<UePolicyAssociationId>` to the PCF at
+// `ue.PcfUri`, and clears the UE policy association of `ue` after the PCF confirms the
+// delete.  The error handling is the same as in `AMPolicyControlDelete`.  An empty
+// `UePolicyAssociationId` means that the AMF holds no UE policy association, so
+// UEPolicyControlDelete sends nothing.
+func (s *npcfService) UEPolicyControlDelete(ue *amf_context.AmfUe) (problemDetails *models.ProblemDetails, err error) {
+	if ue.UePolicyAssociationId == "" {
+		logger.ConsumerLog.Debugf("#WNC UE-POLICY-ASSOC/DELETE - %s: no UE policy association to delete", ue.Supi)
+		return nil, nil
+	}
+
+	client := s.getUEPolicyClient(ue.PcfUri)
+	if client == nil {
+		return nil, openapi.ReportError("pcf not found")
+	}
+
+	ctx, _, ctxErr := amf_context.GetSelf().GetTokenCtx(models.ServiceName_NPCF_UE_POLICY_CONTROL,
+		models.NrfNfManagementNfType_PCF)
+	if ctxErr != nil {
+		return nil, ctxErr
+	}
+
+	var deleteReq Npcf_UEPolicy.DeleteIndividualUEPolicyAssociationRequest
+	deleteReq.SetPolAssoId(ue.UePolicyAssociationId)
+
+	_, err = client.IndividualUEPolicyAssociationDocumentApi.DeleteIndividualUEPolicyAssociation(ctx, &deleteReq)
+	if err == nil {
+		logger.ConsumerLog.Infof("#WNC UE-POLICY-ASSOC/DELETE - %s: deleted UE policy association %s",
+			ue.Supi, ue.UePolicyAssociationId)
+		ue.RemoveUePolicyAssociation()
+	} else {
+		switch apiErr := err.(type) {
+		// API error
+		case openapi.GenericOpenAPIError:
+			switch errorModel := apiErr.Model().(type) {
+			case Npcf_UEPolicy.DeleteIndividualUEPolicyAssociationError:
+				return &errorModel.ProblemDetails, nil
+			case error:
+				return openapi.ProblemDetailsSystemFailure(errorModel.Error()), nil
+			default:
+				err = openapi.ReportError("openapi error")
+			}
+		case error:
+			return openapi.ProblemDetailsSystemFailure(apiErr.Error()), nil
+		default:
+			err = openapi.ReportError("server no response")
+		}
+	}
+	return nil, err
+}
+
 func (s *npcfService) UEPolicyControlCreate(
 	ue *amf_context.AmfUe, anType models.AccessType,
 ) (*models.ProblemDetails, error) {

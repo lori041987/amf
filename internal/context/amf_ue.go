@@ -817,6 +817,16 @@ func (ue *AmfUe) RemoveAmPolicyAssociation() {
 	ue.PolicyAssociationId = ""
 }
 
+// #WNC UE-POLICY-ASSOC/DELETE - RemoveUePolicyAssociation clears the UE policy
+// association of `ue`: `UePolicyAssociation`, `UePolicyAssociationId` and
+// `UePolicyUri`.  The AMF calls RemoveUePolicyAssociation after the PCF confirms the
+// delete, the same way as `RemoveAmPolicyAssociation` for the AM policy association.
+func (ue *AmfUe) RemoveUePolicyAssociation() {
+	ue.UePolicyAssociation = nil
+	ue.UePolicyAssociationId = ""
+	ue.UePolicyUri = ""
+}
+
 func (ue *AmfUe) CopyDataFromUeContextModel(ueContext *models.UeContext) {
 	if ueContext.Supi != "" {
 		ue.Supi = ueContext.Supi

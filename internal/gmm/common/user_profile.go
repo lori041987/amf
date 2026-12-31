@@ -33,6 +33,19 @@ func RemoveAmfUe(ue *context.AmfUe, notifyNF bool) {
 				ue.GmmLog.Errorf("AM Policy Control Delete Error[%v]", err.Error())
 			}
 		}
+
+		// #WNC UE-POLICY-ASSOC/TERMINATE - end the UE policy association in the PCF
+		// before `ue.Remove()` drops `UePolicyAssociationId`.  Stock code ended only
+		// the AM policy association, so the UE policy association stayed in the PCF.
+		if ue.UePolicyAssociationId != "" {
+			problemDetails, err := consumer.GetConsumer().UEPolicyControlDelete(ue)
+			if problemDetails != nil {
+				ue.GmmLog.Errorf("#WNC UE-POLICY-ASSOC/TERMINATE - UE Policy Control Delete Failed Problem[%+v]",
+					problemDetails)
+			} else if err != nil {
+				ue.GmmLog.Errorf("#WNC UE-POLICY-ASSOC/TERMINATE - UE Policy Control Delete Error[%v]", err.Error())
+			}
+		}
 	}
 
 	PurgeAmfUeSubscriberData(ue)

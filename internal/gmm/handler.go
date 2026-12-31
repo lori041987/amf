@@ -2622,6 +2622,31 @@ func HandleDeregistrationRequest(ue *context.AmfUe, anType models.AccessType,
 		}
 	}
 
+	// #WNC UE-POLICY-ASSOC/TERMINATE - end the UE policy association at UE-initiated
+	// deregistration, with the same access type rule as the AM policy association
+	// above.  TS 23.502 clause 4.2.2.3.2 has the AMF end both the AM and the UE policy
+	// association.  Stock code ended only the AM policy association, so each UE policy
+	// association stayed in the PCF.
+	if ue.UePolicyAssociationId != "" {
+		terminateUePolicyAssociation := true
+		switch anType {
+		case models.AccessType__3_GPP_ACCESS:
+			terminateUePolicyAssociation = ue.State[models.AccessType_NON_3_GPP_ACCESS].Is(context.Deregistered)
+		case models.AccessType_NON_3_GPP_ACCESS:
+			terminateUePolicyAssociation = ue.State[models.AccessType__3_GPP_ACCESS].Is(context.Deregistered)
+		}
+
+		if terminateUePolicyAssociation {
+			problemDetails, err := consumer.GetConsumer().UEPolicyControlDelete(ue)
+			if problemDetails != nil {
+				ue.GmmLog.Errorf("#WNC UE-POLICY-ASSOC/TERMINATE - UE Policy Control Delete Failed Problem[%+v]",
+					problemDetails)
+			} else if err != nil {
+				ue.GmmLog.Errorf("#WNC UE-POLICY-ASSOC/TERMINATE - UE Policy Control Delete Error[%v]", err.Error())
+			}
+		}
+	}
+
 	gmm_common.PurgeAmfUeSubscriberData(ue)
 
 	// if Deregistration type is not switch-off, send Deregistration Accept
